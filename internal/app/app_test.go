@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -344,4 +346,177 @@ func mustRepoID(t *testing.T, a *App, slug string) int64 {
 		t.Fatalf("get repo: %v", err)
 	}
 	return row.ID
+}
+
+func TestSyncRecoveryAfterUnavailableRemote(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	a := f.open(t)
+	offline := f.bare["b"] + ".offline"
+	if err := os.Rename(f.bare["b"], offline); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := a.Sync(ctx, "alice/example", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, missing := failed.Unknown["b"]; !missing || !failed.Operational() || countActions(failed, reconcile.ActionPush) != 0 {
+		t.Fatalf("unavailable remote should be reported without a push: %+v", failed)
+	}
+	if err := os.Rename(offline, f.bare["b"]); err != nil {
+		t.Fatal(err)
+	}
+	assertSyncRecovery(t, f, ctx, "a", "b")
+}
+
+func TestSyncRecoveryAfterPartialPush(t *testing.T) {
+	f := newFixture(t)
+	f.bare["c"] = filepath.Join(f.root, "c", "alice", "example.git")
+	if err := os.MkdirAll(filepath.Dir(f.bare["c"]), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, "", "init", "--bare", "--quiet", f.bare["c"])
+	f.cfg.Platforms["c"] = config.Platform{Kind: "git", Git: gitx.FileURL(filepath.Join(f.root, "c"))}
+	policy := f.cfg.Policy["default"]
+	platforms := []string{"a", "b", "c"}
+	policy.Platforms = &platforms
+	f.cfg.Policy["default"] = policy
+
+	hook := filepath.Join(f.bare["c"], "hooks", "pre-receive")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	a := f.open(t)
+	failed, err := a.Sync(ctx, "alice/example", false)
+	if err == nil || failed == nil {
+		t.Fatalf("expected partial sync and push error, got run=%+v err=%v", failed, err)
+	}
+	if want := f.tip(t, "a", "refs/heads/main"); want == "" ||
+		f.tip(t, "b", "refs/heads/main") != want || f.tip(t, "c", "refs/heads/main") != "" {
+		t.Fatalf("expected a partial push: %+v", failed.Outcomes)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	// Closing and reopening the application exercises persisted state on retry.
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	assertSyncRecovery(t, f, ctx, "a", "b", "c")
+}
+
+func assertSyncRecovery(t *testing.T, f *fixture, ctx context.Context, platforms ...string) {
+	t.Helper()
+	a := f.open(t)
+	recovered, err := a.Sync(ctx, "alice/example", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered.Operational() || !recovered.Lost.Complete || recovered.Lost.Count != 0 {
+		t.Fatalf("recovery did not verify all commits: %+v", recovered)
+	}
+	want := f.tip(t, platforms[0], "refs/heads/main")
+	for _, platform := range platforms {
+		if got := f.tip(t, platform, "refs/heads/main"); got != want || got == "" {
+			t.Fatalf("%s main = %s, want %s", platform, got, want)
+		}
+	}
+	again, err := a.Sync(ctx, "alice/example", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if countActions(again, reconcile.ActionPush) != 0 || !again.Lost.Complete || again.Lost.Count != 0 {
+		t.Fatalf("repeated sync was not idempotent: %+v", again)
+	}
+}
+
+// TestSyncInterruptionWorker is launched by the test below so the parent can
+// stop a real sync process while it is waiting on a remote.
+func TestSyncInterruptionWorker(t *testing.T) {
+	configPath := os.Getenv("NUNCIO_TEST_INTERRUPTION_CONFIG")
+	if configPath == "" {
+		return
+	}
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg config.Config
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NUNCIO_TEST_SYNC_PID", fmt.Sprint(os.Getpid()))
+	ctx := context.Background()
+	a, err := Open(ctx, &cfg, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := a.Sync(ctx, "alice/example", false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSyncRecoveryAfterProcessInterruption(t *testing.T) {
+	f := newFixture(t)
+	configPath := filepath.Join(f.root, "config.json")
+	raw, err := json.Marshal(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, configPath, string(raw))
+	marker := filepath.Join(f.root, "receiving")
+	hook := filepath.Join(f.bare["b"], "hooks", "pre-receive")
+	script := "#!/bin/sh\ntouch \"$NUNCIO_TEST_RECEIVING\"\nwhile kill -0 \"$NUNCIO_TEST_SYNC_PID\" 2>/dev/null; do sleep 0.1; done\nexit 1\n"
+	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	worker := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSyncInterruptionWorker$")
+	worker.Env = append(os.Environ(), "NUNCIO_TEST_INTERRUPTION_CONFIG="+configPath,
+		"NUNCIO_TEST_RECEIVING="+marker)
+	// Use a file directly so descendants cannot hold a pipe open after the
+	// worker exits.
+	log, err := os.Create(filepath.Join(f.root, "worker.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	worker.Stdout, worker.Stderr = log, log
+	if err := worker.Start(); err != nil {
+		t.Fatal(err)
+	}
+	workerDone := false
+	defer func() {
+		if !workerDone {
+			_ = worker.Process.Kill()
+			_ = worker.Wait()
+		}
+	}()
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			output, _ := os.ReadFile(log.Name())
+			t.Fatalf("worker never reached receiver: %v\n%s", ctx.Err(), output)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if err := worker.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = worker.Wait()
+	workerDone = true
+	if got := f.tip(t, "b", "refs/heads/main"); got != "" {
+		t.Fatalf("interrupted receive unexpectedly advanced main: %s", got)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	assertSyncRecovery(t, f, context.Background(), "a", "b")
 }

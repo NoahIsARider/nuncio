@@ -167,3 +167,16 @@ with.
 ## License
 
 MIT.
+
+### Verify sync recovery
+
+The local recovery tests use temporary bare Git repositories. They cover
+an unavailable remote, a rejected push after another remote accepted it,
+and a sync process killed during a receive. Each scenario retries the sync
+and checks ref convergence, commit reachability and a no-op repeat.
+
+```sh
+go test -json ./internal/app -run '^TestSyncRecovery' > recovery.jsonl
+```
+
+The JSON Lines output records each check and its test result for CI.
