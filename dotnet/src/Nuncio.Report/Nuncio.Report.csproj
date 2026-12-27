@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Nuncio.Report</RootNamespace>
+    <AssemblyName>Nuncio.Report</AssemblyName>
+    <PackageId>Nuncio.Report</PackageId>
+    <Description>Typed .NET reader, invariant checker and CI gate for the frozen nuncio report --json contract.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)../../artifacts</PackageOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nuncio.Tool" />
+    <InternalsVisibleTo Include="Nuncio.Report.Tests" />
+    <InternalsVisibleTo Include="Nuncio.Tool.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../../README.md" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
+
+</Project>

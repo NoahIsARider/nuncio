@@ -6,7 +6,7 @@ DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
 PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
 
-.PHONY: all build test vet release clean
+.PHONY: all build test vet release clean dotnet-test dotnet-pack
 
 all: build
 
@@ -18,6 +18,12 @@ test:
 
 vet:
 	go vet ./...
+
+dotnet-test:
+	dotnet test dotnet/Nuncio.sln -c Release
+
+dotnet-pack:
+	dotnet pack dotnet/Nuncio.sln -c Release -o dotnet/artifacts
 
 # Produces exactly the asset names install.sh expects, plus checksums.txt.
 # sha256sum emits "hash *file" in binary mode (the Windows default) and

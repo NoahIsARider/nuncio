@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "repo": "alice/example",
+  "generated_at": "2025-09-27T19:06:40Z",
+  "dry_run": false,
+  "platforms": [
+    {
+      "name": "github",
+      "coordinates": "alice/example"
+    },
+    {
+      "name": "codeberg",
+      "coordinates": "alice/example"
+    },
+    {
+      "name": "tangled",
+      "coordinates": "alice.tngl.sh/example"
+    }
+  ],
+  "refs": [
+    {
+      "ref": "refs/heads/main",
+      "class": "equal",
+      "peers": [
+        {
+          "platform": "github",
+          "present": true,
+          "sha": "aaaaaaa1"
+        },
+        {
+          "platform": "codeberg",
+          "present": true,
+          "sha": "aaaaaaa1"
+        },
+        {
+          "platform": "tangled",
+          "present": true,
+          "sha": "aaaaaaa1"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/feat/http2",
+      "class": "divergence",
+      "base": "bbbbbbb0",
+      "peers": [
+        {
+          "platform": "github",
+          "present": true,
+          "sha": "9d3e0b1"
+        },
+        {
+          "platform": "codeberg",
+          "present": true,
+          "sha": "4f1a2c0"
+        },
+        {
+          "platform": "tangled",
+          "present": true,
+          "sha": "4f1a2c0"
+        }
+      ],
+      "actions": [
+        {
+          "kind": "snapshot",
+          "platform": "github",
+          "ref": "refs/heads/feat/http2",
+          "from_sha": "9d3e0b1",
+          "snapshot_ref": "refs/nuncio/snapshot/feat/http2/1759000000"
+        },
+        {
+          "kind": "snapshot",
+          "platform": "codeberg",
+          "ref": "refs/heads/feat/http2",
+          "from_sha": "4f1a2c0",
+          "snapshot_ref": "refs/nuncio/snapshot/feat/http2/1759000000"
+        }
+      ],
+      "notices": [
+        {
+          "kind": "park",
+          "text": "authority is intent, not a licence"
+        }
+      ]
+    },
+    {
+      "ref": "refs/pull/12/head",
+      "class": "namespace",
+      "peers": [
+        {
+          "platform": "github",
+          "present": true,
+          "sha": "ccccccc1"
+        }
+      ],
+      "notices": [
+        {
+          "platform": "codeberg",
+          "kind": "namespace",
+          "text": "reserved namespace refs/pull/*"
+        }
+      ],
+      "blocked": "namespace:refs/pull/*"
+    }
+  ],
+  "actions": [],
+  "outcomes": [],
+  "lost_commits": 0,
+  "lost_complete": true,
+  "snapshots": [
+    {
+      "platform": "github",
+      "ref": "refs/heads/feat/http2",
+      "sha": "9d3e0b1",
+      "tag": "refs/nuncio/snapshot/feat/http2/1759000000",
+      "created_at": 1759000000
+    },
+    {
+      "platform": "codeberg",
+      "ref": "refs/heads/feat/http2",
+      "sha": "4f1a2c0",
+      "tag": "refs/nuncio/snapshot/feat/http2/1759000000",
+      "created_at": 1759000000
+    }
+  ],
+  "merge_attempts": null,
+  "findings": 2
+}

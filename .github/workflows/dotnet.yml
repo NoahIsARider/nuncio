@@ -1,0 +1,78 @@
+name: dotnet
+
+on:
+  push:
+    branches: [main]
+    tags: ["nuncio-report-v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: restore
+        run: dotnet restore dotnet/Nuncio.sln
+
+      - name: build
+        run: dotnet build dotnet/Nuncio.sln -c Release --no-restore
+
+      - name: test
+        run: dotnet test dotnet/Nuncio.sln -c Release --no-build
+
+      - name: pack
+        run: dotnet pack dotnet/Nuncio.sln -c Release --no-build -o artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuncio-dotnet
+          path: artifacts/*.nupkg
+
+  publish:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/nuncio-report-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: version
+        id: version
+        run: echo "value=${GITHUB_REF_NAME#nuncio-report-v}" >> "$GITHUB_OUTPUT"
+
+      - name: pack
+        run: >-
+          dotnet pack dotnet/Nuncio.sln
+          -c Release
+          -o artifacts
+          -p:Version=${{ steps.version.outputs.value }}
+          -p:ContinuousIntegrationBuild=true
+
+      - name: push to GitHub Packages
+        env:
+          NUGET_SOURCE: https://nuget.pkg.github.com/NoahIsARider/index.json
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dotnet nuget add source "$NUGET_SOURCE" \
+            --name github \
+            --username "${{ github.actor }}" \
+            --password "$GITHUB_TOKEN" \
+            --store-password-in-clear-text
+          dotnet nuget push "artifacts/*.nupkg" \
+            --source github \
+            --api-key "$GITHUB_TOKEN" \
+            --skip-duplicate

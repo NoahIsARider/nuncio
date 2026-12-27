@@ -47,6 +47,83 @@ docker run --rm ghcr.io/noahisarider/nuncio:latest nuncio version
 
 Static binary. SQLite. No runtime, no Postgres, no Redis, no message queue.
 
+## .NET: typed reports and CI gates
+
+`nuncio report --json` is a frozen contract. [`Nuncio.Report`](dotnet/src/Nuncio.Report)
+is its typed counterpart, and [`Nuncio.Tool`](dotnet/src/Nuncio.Tool) installs the
+`nuncio-report` command.
+
+```bash
+# GitHub Packages requires a token with read:packages.
+dotnet nuget add source https://nuget.pkg.github.com/NoahIsARider/index.json \
+  --name nuncio --username YOUR_GITHUB_USER \
+  --password YOUR_TOKEN --store-password-in-clear-text
+dotnet tool install -g Nuncio.Tool \
+  --add-source https://nuget.pkg.github.com/NoahIsARider/index.json
+
+nuncio-report report.json                 # the same REF / CLASS / NOTICE table
+nuncio-report - --md                      # Markdown for $GITHUB_STEP_SUMMARY
+nuncio-report --repo alice/example        # runs `nuncio report --json` itself
+nuncio-report report.json --fail-on findings
+```
+
+Exit codes: `0` clean, `1` findings, `2` lost commits, `3` an unsupported schema
+version, `4` unreadable input or usage error. Lost commits are never optional: a
+report that cannot prove zero lost commits exits `2` even under `--fail-on lost` or
+`--fail-on divergence`.
+
+From C#:
+
+```csharp
+var report = Nuncio.Report.Report.Load("report.json");
+report.AssertSafe();          // ReportSafetyException lists every broken invariant
+if (report.HasLost) { /* the count is unknown or non-zero */ }
+```
+
+`AssertSafe()` enforces three rules: an incomplete lost count must name its missing
+objects; every `force-push` or `delete-ref` must follow a snapshot for the same
+platform, ref and source commit; and every `divergence` must have a snapshot ref.
+`nuncio-report` runs the same checks and exits `1` when a report breaks them.
+
+CI, GitHub Actions:
+
+```yaml
+- uses: actions/setup-dotnet@v4
+  with: { dotnet-version: 8.0.x }
+- run: |
+    dotnet nuget add source https://nuget.pkg.github.com/NoahIsARider/index.json \
+      --name nuncio --username "${{ github.actor }}" \
+      --password "${{ secrets.GITHUB_TOKEN }}" --store-password-in-clear-text
+    dotnet tool install -g Nuncio.Tool \
+      --add-source https://nuget.pkg.github.com/NoahIsARider/index.json
+- run: nuncio report --json --repo alice/example > report.json
+- run: nuncio-report report.json --md >> "$GITHUB_STEP_SUMMARY"
+```
+
+From another repository, use a token with `read:packages` instead of the workflow
+token. Azure Pipelines:
+
+```yaml
+- task: UseDotNet@2
+  inputs: { packageType: sdk, version: 8.0.x }
+- script: |
+    dotnet nuget add source https://nuget.pkg.github.com/NoahIsARider/index.json \
+      --name nuncio --username $(GitHubUser) --password $(GitHubToken) \
+      --store-password-in-clear-text
+    dotnet tool install -g Nuncio.Tool \
+      --add-source https://nuget.pkg.github.com/NoahIsARider/index.json
+    nuncio report --json --repo alice/example > report.json
+    nuncio-report report.json --fail-on findings
+```
+
+Any local .NET process can reference `Nuncio.Report` for the same model and
+assertions, including a tray app that watches a report file.
+
+The golden fixture
+[`internal/report/testdata/dotnet-sample-report.json`](internal/report/testdata/dotnet-sample-report.json)
+is generated from `sample()` in `internal/report/report_test.go`. A Go test fails as
+soon as the JSON or table output drifts, so the .NET contract cannot silently rot.
+
 ## Five minutes, from inside an existing clone
 
 ```bash

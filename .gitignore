@@ -4,6 +4,12 @@
 /bin/
 /dist/
 
+# .NET build output.
+/artifacts/
+/dotnet/artifacts/
+/dotnet/**/bin/
+/dotnet/**/obj/
+
 # Editor and OS noise.
 .vscode/
 .idea/

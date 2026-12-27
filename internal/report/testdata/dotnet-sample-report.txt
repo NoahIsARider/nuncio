@@ -1,0 +1,12 @@
+alice/example
+  codeberg:alice/example   github:alice/example   tangled:alice.tngl.sh/example
+
+  REF                       CLASS             NOTICE
+  refs/heads/main           equal             -
+  refs/heads/feat/http2     divergence        github 9d3e0b1, codeberg 4f1a2c0, tangled 4f1a2c0; parked
+  refs/pull/12/head         namespace         codeberg: reserved namespace refs/pull/*
+
+  lost commits        0
+  snapshots written   refs/nuncio/snapshot/feat/http2/1759000000 (codeberg, github)
+  merge attempts      -
+  to resolve          refs/heads/feat/http2, refs/pull/12/head
